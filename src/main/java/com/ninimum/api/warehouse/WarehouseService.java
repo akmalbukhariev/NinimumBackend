@@ -145,7 +145,11 @@ public class WarehouseService {
     public Map<String,Object> receipts(int page, int size) {
         return page("FROM warehouse_receipts r", "r.id,r.supplier_name,r.invoice_number,r.status,r.created_by,r.posted_by," +
                 "r.reversed_by,r.reversal_reason,DATE_FORMAT(r.created_at," + UTC + ") AS created_at," +
-                "DATE_FORMAT(r.posted_at," + UTC + ") AS posted_at", "ORDER BY r.id DESC", page,size);
+                "DATE_FORMAT(r.posted_at," + UTC + ") AS posted_at," +
+                // Extra columns for the web admin column settings; pieces and money stay hidden on drafts (blind count).
+                "(SELECT COUNT(*) FROM warehouse_receipt_items i WHERE i.receipt_id=r.id) AS items_count," +
+                "CASE WHEN r.status<>'DRAFT' THEN (SELECT SUM(i.quantity) FROM warehouse_receipt_items i WHERE i.receipt_id=r.id) END AS pieces," +
+                "CASE WHEN r.status<>'DRAFT' THEN (SELECT SUM(i.quantity*i.unit_price) FROM warehouse_receipt_items i WHERE i.receipt_id=r.id) END AS total_amount", "ORDER BY r.id DESC", page,size);
     }
     public Map<String,Object> receipt(long id) {
         requireEnabled();

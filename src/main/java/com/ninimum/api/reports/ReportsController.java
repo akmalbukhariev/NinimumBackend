@@ -15,7 +15,10 @@ import java.util.Map;
 @RequestMapping("/ninimum/api/v1/admin/reports")
 public class ReportsController extends BaseController {
     private final ReportsService service;
+    private final BusinessOverview overview;
     @GetMapping public Object available() { return setResult(Result.SUCCESS, service.available()); }
+    /** "Hisobot" overview page: totals, day/week/month/year series, users, employees (BusinessOverview). */
+    @GetMapping("/overview") public Object overview(@RequestParam Map<String,String> filters) { return setResult(Result.SUCCESS, overview.run(filters)); }
     @GetMapping("/{code}") public Object run(@PathVariable String code, @RequestParam Map<String,String> filters) { return setResult(Result.SUCCESS, service.run(code, filters)); }
     @ExceptionHandler(WarehouseException.class) public ResponseEntity<Object> invalid(WarehouseException ex) {
         var r = setResult(Result.FAILED); r.setResultCode(ex.getMessage()); r.setResultMsg(ex.getMessage());

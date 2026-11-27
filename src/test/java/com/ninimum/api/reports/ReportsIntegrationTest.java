@@ -80,6 +80,22 @@ class ReportsIntegrationTest {
         assertEquals(15,n(row("stock","product_name","Sut",Map.of("date",today.minusDays(4).toString())).get("free")),"stock after the receipt, before the sales");
         assertTrue(rows("stock",Map.of()).stream().noneMatch(x->"Eski".equals(x.get("product_name"))),"no stock, not listed");
     }
+    @Test void businessOverviewTotalsSeriesAndEmployees(){
+        try{jdbc.execute("DELETE FROM finance_documents");}catch(RuntimeException ex){/* finance migration not in this DB */}
+        var o=new BusinessOverview(jdbc).run(Map.of("from",from,"to",to,"group","day"));
+        var t=(Map<String,Object>)o.get("totals");
+        assertEquals(3,n(t.get("orders")));assertEquals(1,n(t.get("delivered")));assertEquals(1,n(t.get("cancelled")));
+        money(20000,t.get("sales"));money(12000,t.get("cost"));money(12000,t.get("losses"));money(-4000,t.get("profit"));
+        var series=(List<Map<String,Object>>)o.get("series");assertEquals(11,series.size(),"one row per day, empty days included");
+        money(20000,series.stream().map(r->new BigDecimal(String.valueOf(r.get("sales")))).reduce(BigDecimal.ZERO,BigDecimal::add));
+        assertTrue(((List<?>)new BusinessOverview(jdbc).run(Map.of("from",from,"to",to,"group","week")).get("series")).size()>=2,"11 days cover at least 2 weeks");
+        var courier=((List<Map<String,Object>>)o.get("employees")).stream().filter(e->"K1".equals(e.get("code"))).findFirst().orElseThrow();
+        assertEquals("COURIER",courier.get("type"));assertEquals(1,n(courier.get("completed")));money(30000,courier.get("income"));
+        as("ROLE_ADMIN","PERM:*","PERM:orders.view");
+        var limited=new BusinessOverview(jdbc).run(Map.of("from",from,"to",to));
+        assertFalse(((Map<String,Object>)limited.get("totals")).containsKey("sales"),"no money without money.view");
+        assertFalse(limited.containsKey("expenses_by_type"));
+    }
     @Test void salesProfitTakesOffPartialReturns(){
         var r=row("sales","product_name","Sut",Map.of());
         assertEquals(2,n(r.get("quantity")));money(20000,r.get("sales"));money(12000,r.get("cost"));money(8000,r.get("profit"));assertEquals(new BigDecimal("40.0"),r.get("margin"));
