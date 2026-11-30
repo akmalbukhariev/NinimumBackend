@@ -39,6 +39,10 @@ public class PaymeService implements IPaymeService {
     @Value("${payme.return-url}")
     private String paymeReturnUrl;
 
+    /** Where Payme sends a customer who paid on the website (web shop, 2026-11-30). */
+    @Value("${payme.web-return-url:https://ninimum.uz/payment/}")
+    private String paymeWebReturnUrl;
+
     @Value("${payme.tariff-account-offset:1000000000000}")
     private long tariffAccountOffset;
 
@@ -144,7 +148,7 @@ public class PaymeService implements IPaymeService {
                         ";ac.order_id=" + param.getOrder_id() +
                         ";a=" + amountTiyin +
                         ";l=uz" +
-                        ";c=" + paymeReturnUrl;
+                        ";c=" + ("web".equalsIgnoreCase(param.getReturn_to()) ? paymeWebReturnUrl + "order/" + param.getOrder_id() : paymeReturnUrl);
 
         String encoded = Base64.getEncoder()
                 .encodeToString(paramsText.getBytes(StandardCharsets.UTF_8));
