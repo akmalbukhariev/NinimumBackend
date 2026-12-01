@@ -334,6 +334,63 @@ public class AdminManagementService implements IAdminManagementService {
         }
     }
 
+    /** Stored form of a banner picture: "products/<file>" (the admin may send it back as a full link). */
+    static String bannerImagePath(Object value) {
+        String image = Objects.toString(value, "").trim();
+        if (image.isEmpty()) return null;
+        int at = image.lastIndexOf("/products/");
+        if (at >= 0) image = image.substring(at + 1);
+        if (!image.matches("products/[A-Za-z0-9._-]+")) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_INVALID");
+        return image;
+    }
+
+    /**
+     * Banner picture from the web admin (base64 JPG/PNG, at most 5 MB, at least 600 px wide).
+     * Re-encoded as JPEG (max 2480 px wide, transparent parts become white) so the shop loads it fast.
+     */
+    @Override
+    public String uploadBannerImage(Map<String,Object> body) throws Exception {
+        String encoded = Objects.toString(body == null ? null : body.get("base64"), "");
+        if (encoded.isBlank()) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_INVALID");
+        if (encoded.length() > 7_000_000) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_TOO_LARGE");
+        byte[] bytes;
+        try { bytes = Base64.getDecoder().decode(encoded); }
+        catch (IllegalArgumentException ex) { throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_INVALID"); }
+        if (bytes.length > 5 * 1024 * 1024) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_TOO_LARGE");
+        try (var input = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var readers = input == null ? null : javax.imageio.ImageIO.getImageReaders(input);
+            if (readers == null || !readers.hasNext()) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_INVALID");
+            var reader = readers.next();
+            try {
+                reader.setInput(input);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if ((long) w * h > 40_000_000L) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_TOO_LARGE");
+                if (w < 600) throw new com.ninimum.api.warehouse.WarehouseException("BANNER_IMAGE_TOO_SMALL");
+                var source = reader.read(0);
+                int tw = Math.min(w, 2480), th = (int) Math.max(1, Math.round(h * (tw / (double) w)));
+                var target = new java.awt.image.BufferedImage(tw, th, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g = target.createGraphics();
+                try {
+                    g.setColor(java.awt.Color.WHITE);
+                    g.fillRect(0, 0, tw, th);
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING, java.awt.RenderingHints.VALUE_RENDER_QUALITY);
+                    g.drawImage(source, 0, 0, tw, th, null);
+                } finally { g.dispose(); source.flush(); }
+                var writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpg").next();
+                var output = new java.io.ByteArrayOutputStream();
+                try (var out = javax.imageio.ImageIO.createImageOutputStream(output)) {
+                    writer.setOutput(out);
+                    var param = writer.getDefaultWriteParam();
+                    param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                    param.setCompressionQuality(0.88f);
+                    writer.write(null, new javax.imageio.IIOImage(target, null, null), param);
+                } finally { writer.dispose(); target.flush(); }
+                return fileService.saveProductImage(output.toByteArray(), "banner.jpg");
+            } finally { reader.dispose(); }
+        }
+    }
+
     private void validateCategory(Long id, Map<String, Object> data) {
         for(String key:List.of("name_uz","name_ru")) if(data.containsKey(key)) {
             String value=clean(data.get(key)==null?null:data.get(key).toString());
@@ -594,7 +651,7 @@ public class AdminManagementService implements IAdminManagementService {
                 Number productId = (Number) item.get("product_id");
                 Number sortOrder = (Number) item.get("sort_order");
                 if (productId != null) {
-                    changed += mapper.insertBanner(productId.longValue(), sortOrder == null ? changed + 1 : sortOrder.intValue());
+                    changed += mapper.insertBanner(productId.longValue(), bannerImagePath(item.get("banner_image")), sortOrder == null ? changed + 1 : sortOrder.intValue());
                 }
             }
         }

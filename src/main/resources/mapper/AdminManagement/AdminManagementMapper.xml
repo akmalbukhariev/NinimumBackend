@@ -327,9 +327,9 @@
   <select id="getPromotions" resultType="camelMap">SELECT * FROM promotions ORDER BY promotion_id DESC</select>
   <insert id="insertPromotion" parameterType="map">INSERT INTO promotions(title,content,image_url,start_date,end_date,use_yn) VALUES(#{title},#{content},#{image_url},#{start_date},#{end_date},COALESCE(#{use_yn},'Y'))</insert>
   <update id="updatePromotion" parameterType="map">UPDATE promotions <set>promotion_id=promotion_id,<if test="title != null">title=#{title},</if><if test="content != null">content=#{content},</if><if test="image_url != null">image_url=#{image_url},</if><if test="start_date != null">start_date=#{start_date},</if><if test="end_date != null">end_date=#{end_date},</if><if test="use_yn != null">use_yn=#{use_yn},</if></set> WHERE promotion_id=#{id}</update>
-  <select id="getBanners" resultType="camelMap">SELECT b.id,b.product_id,b.sort_order,b.is_active,p.name product_name,(SELECT image_url FROM product_images pi WHERE pi.product_id=p.id ORDER BY sort_order,id LIMIT 1) image_url FROM banners b JOIN products p ON p.id=b.product_id ORDER BY b.sort_order,b.id</select>
+  <select id="getBanners" resultType="camelMap">SELECT b.id,b.product_id,b.banner_image,b.sort_order,b.is_active,p.name product_name,(SELECT image_url FROM product_images pi WHERE pi.product_id=p.id ORDER BY sort_order,id LIMIT 1) image_url FROM banners b JOIN products p ON p.id=b.product_id ORDER BY b.sort_order,b.id</select>
   <delete id="clearBanners">DELETE FROM banners</delete>
-  <insert id="insertBanner">INSERT INTO banners(product_id,sort_order,is_active) VALUES(#{productId},#{sortOrder},1)</insert>
+  <insert id="insertBanner">INSERT INTO banners(product_id,banner_image,sort_order,is_active) VALUES(#{productId},#{bannerImage},#{sortOrder},1)</insert>
 
   <select id="getCoupons" resultType="camelMap">
     SELECT coupon_id,coupon_name,coupon_type,discount_amount,discount_rate,start_date,end_date,use_yn

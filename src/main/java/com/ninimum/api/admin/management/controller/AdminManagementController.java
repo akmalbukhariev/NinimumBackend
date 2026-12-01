@@ -23,6 +23,9 @@ import java.util.Map;
 public class AdminManagementController extends BaseController {
     private final IAdminManagementService service;
 
+    @org.springframework.beans.factory.annotation.Value("${file.access.url}")
+    private String fileAccessUrl;
+
     @PostConstruct
     public void init() {
         setApiVersion(Constant.api_version);
@@ -489,6 +492,15 @@ public class AdminManagementController extends BaseController {
         } catch (Exception ex) {
             return fail(ex, "banners");
         }
+    }
+
+    /** Banner picture upload (base64 JSON); answers the stored path "products/<file>" and the full link. */
+    @PostMapping("/banners/image")
+    public ResponseEntity<Object> bannerImage(@RequestBody Map<String,Object> body) {
+        try {
+            String path = service.uploadBannerImage(body);
+            return ok(Map.of("banner_image", path, "image_url", fileAccessUrl.replaceAll("/+$", "") + "/" + path));
+        } catch (Exception ex) { return fail(ex, "bannerImage"); }
     }
 
     @PutMapping("/banners")

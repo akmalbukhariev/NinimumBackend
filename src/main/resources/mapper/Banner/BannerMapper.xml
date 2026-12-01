@@ -7,6 +7,7 @@
         SELECT
             b.id,
             b.product_id,
+            b.banner_image,
             b.sort_order,
             b.is_active,
 

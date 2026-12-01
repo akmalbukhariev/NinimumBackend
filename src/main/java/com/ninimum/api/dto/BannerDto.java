@@ -7,6 +7,8 @@ public class BannerDto {
 
     private Long id;
     private Long product_id;
+    /** Uploaded banner picture (web admin); null = show the product photo. */
+    private String banner_image;
     private Integer sort_order;
     private Boolean is_active;
 

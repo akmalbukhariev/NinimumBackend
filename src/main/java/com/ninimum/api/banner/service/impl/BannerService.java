@@ -28,6 +28,11 @@ public class BannerService implements IBannerService {
             if (banner.getImage_url() != null && !banner.getImage_url().isEmpty()) {
                 banner.setImage_url(fileAccessUrl + "/" + banner.getImage_url());
             }
+            if (banner.getBanner_image() != null && !banner.getBanner_image().isBlank()) {
+                banner.setBanner_image(fileAccessUrl + "/" + banner.getBanner_image());
+            } else {
+                banner.setBanner_image(null);
+            }
         }
 
         return banners;

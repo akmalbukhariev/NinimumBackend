@@ -85,7 +85,7 @@ public interface AdminManagementMapper {
     int updatePromotion(Map<String, Object> data);
     List<CamelCaseMap> getBanners();
     int clearBanners();
-    int insertBanner(@Param("productId") long productId, @Param("sortOrder") int sortOrder);
+    int insertBanner(@Param("productId") long productId, @Param("bannerImage") String bannerImage, @Param("sortOrder") int sortOrder);
     List<CamelCaseMap> getCoupons();
     int insertCoupon(Map<String, Object> data);
     int updateCoupon(Map<String, Object> data);

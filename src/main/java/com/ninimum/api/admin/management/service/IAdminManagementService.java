@@ -56,6 +56,7 @@ public interface IAdminManagementService {
     int updatePromotion(long id, Map<String, Object> body);
     List<CamelCaseMap> getBanners();
     int replaceBanners(List<Map<String, Object>> body);
+    String uploadBannerImage(Map<String,Object> body) throws Exception;
     List<CamelCaseMap> getCoupons();
     int createCoupon(Map<String, Object> body);
     int updateCoupon(long id, Map<String, Object> body);
