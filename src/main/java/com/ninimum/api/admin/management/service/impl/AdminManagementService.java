@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 
 @Slf4j
 @Service
@@ -143,6 +144,9 @@ public class AdminManagementService implements IAdminManagementService {
         body=new LinkedHashMap<>(body);
         com.ninimum.api.product.validation.ProductMetadata.normalize(body);
         warehouse.requireDocumentStock(body);
+        // Barcode: one product per code; an empty field removes the barcode.
+        boolean clearBarcode=false;
+        if(body.containsKey("barcode")){String code=warehouse.productBarcode(body.get("barcode"),id);if(code==null){body.remove("barcode");clearBarcode=true;}else body.put("barcode",code);}
         var before=mapper.lockProductPrices(id);
         if(before==null)return 0;
         var changes=new java.util.ArrayList<Map<String,Object>>();
@@ -163,7 +167,28 @@ public class AdminManagementService implements IAdminManagementService {
         // Q-10: reason for a price change (staff on, owner off by default).
         if(!changes.isEmpty()&&auth!=null&&com.ninimum.api.admin.access.StrictRules.on("Q-10")&&reason.isEmpty())throw new com.ninimum.api.warehouse.WarehouseException("PRICE_REASON_REQUIRED");
         body.put("id", id);int changed=mapper.updateProduct(body);
+        if(clearBarcode)changed+=mapper.clearProductBarcode(id);
         if(changed>0)for(var change:changes){change.put("reason",reason);change.put("changed_by",com.ninimum.api.warehouse.WarehouseService.actor());mapper.insertPriceHistory(change);}
+        return changed;
+    }
+
+    @Override
+    @Transactional
+    public int updateRates(List<Map<String, Object>> items, String reason) {
+        if (items == null || items.isEmpty() || items.size() > 500) throw new IllegalArgumentException("Invalid price list");
+        int changed = 0;
+        var seen = new HashSet<Long>();
+        for (Map<String, Object> item : items) {
+            long id;
+            try { id = Long.parseLong(String.valueOf(item.get("id"))); } catch (RuntimeException ex) { throw new IllegalArgumentException("Invalid product"); }
+            if (!seen.add(id)) throw new IllegalArgumentException("Duplicate product");
+            var body = new LinkedHashMap<String, Object>();
+            for (String field : List.of("price", "subscription_price")) if (item.containsKey(field)) body.put(field, item.get(field));
+            if (body.isEmpty()) continue;
+            body.put("price_change_reason", reason == null ? "" : reason);
+            if (updateProduct(id, body) == 0) throw new com.ninimum.api.warehouse.WarehouseException("WAREHOUSE_NOT_FOUND");
+            changed++;
+        }
         return changed;
     }
 
@@ -424,13 +449,13 @@ public class AdminManagementService implements IAdminManagementService {
         Long parent;
         try { parent = Long.valueOf(data.get("parent_id").toString()); }
         catch (NumberFormatException ex) { throw new IllegalArgumentException("Invalid parent category"); }
-        var visited = new java.util.HashSet<Long>();
-        for (Long current = parent; current != null; current = parents.get(current)) {
-            if (current.equals(id) || !visited.add(current))
-                throw new IllegalArgumentException("Category hierarchy cannot contain a cycle");
-            if (!parents.containsKey(current))
-                throw new IllegalArgumentException("Parent category does not exist");
-        }
+        if (!parents.containsKey(parent)) throw new IllegalArgumentException("Parent category does not exist");
+        if (parent.equals(id)) throw new IllegalArgumentException("Category hierarchy cannot contain a cycle");
+        // TZ v14: two levels for now. A category that is its own parent (old data, e.g. Milk Powder) counts as top level.
+        Long grand = parents.get(parent);
+        if (grand != null && !grand.equals(parent)) throw new com.ninimum.api.warehouse.WarehouseException("CATEGORY_TOO_DEEP");
+        if (id != null) for (var entry : parents.entrySet())
+            if (id.equals(entry.getValue()) && !entry.getKey().equals(id)) throw new com.ninimum.api.warehouse.WarehouseException("CATEGORY_HAS_CHILDREN");
         data.put("parent_id", parent);
     }
 

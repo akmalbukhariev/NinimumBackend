@@ -103,7 +103,7 @@ class AdminVerificationIntegrationTest {
     }
     @Test void cycleAndBlankNameFailuresLeaveDatabaseUnchanged() {
         jdbc.update("INSERT INTO categories(id,name,parent_id) VALUES(1,'Parent',NULL),(2,'Child',1),(3,'Grandchild',2)");
-        assertThrows(IllegalArgumentException.class,()->tx.execute(s->service.updateCategory(1,Map.of("parent_id",3))));
+        assertThrows(RuntimeException.class,()->tx.execute(s->service.updateCategory(1,Map.of("parent_id",3))));
         assertThrows(IllegalArgumentException.class,()->tx.execute(s->service.createCategory(Map.of("name","  "))));
         assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM categories",Integer.class));
         assertNull(jdbc.queryForMap("SELECT parent_id FROM categories WHERE id=1").get("parent_id"));

@@ -106,6 +106,19 @@ public class AdminManagementController extends BaseController {
         }
     }
 
+    /** TZ v14 "Narxlar" page: body {items:[{id, price?, subscription_price?}], reason}. (No "price" word in the path: see the HTTP filter note.) */
+    @SuppressWarnings("unchecked")
+    @PutMapping("/products/rates")
+    public ResponseEntity<Object> updateRates(@RequestBody Map<String, Object> body) {
+        try {
+            Object items = body.get("items");
+            if (!(items instanceof List)) throw new IllegalArgumentException("Invalid price list");
+            return ok(Map.of("changed", service.updateRates((List<Map<String, Object>>) items, body.get("reason") == null ? "" : String.valueOf(body.get("reason")))));
+        } catch (Exception ex) {
+            return fail(ex, "updateRates");
+        }
+    }
+
     @PutMapping("/products/{id}")
     public ResponseEntity<Object> updateProduct(@PathVariable long id, @RequestBody Map<String, Object> body) {
         try {

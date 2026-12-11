@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 /**
- * M14 (TZ v10 §10): strictness rules Q-1…Q-18. Each switchable rule is on/off separately for staff and for the owner.
+ * M14 (TZ v10 §10): strictness rules Q-1…Q-19. Each switchable rule is on/off separately for staff and for the owner.
  * Services call {@link #on(String)}; without the table (tests, before the migration) the defaults below apply.
  */
 @Component
@@ -28,7 +28,10 @@ public class StrictRules {
         new Rule("Q-11","LINKED",true,true,null), new Rule("Q-12","ALWAYS",true,true,null),
         new Rule("Q-13","ALWAYS",true,true,null), new Rule("Q-14","SWITCH",false,false,null),
         new Rule("Q-15","LINKED",true,true,null), new Rule("Q-16","SWITCH",true,true,null),
-        new Rule("Q-17","ALWAYS",true,true,null), new Rule("Q-18","SWITCH",true,false,null));
+        new Rule("Q-17","ALWAYS",true,true,null), new Rule("Q-18","SWITCH",true,false,null),
+        // Q-19 (TZ v14, 10.12): a second person confirms a Kirim. Off during the trial (the operator does the whole receipt alone);
+        // the owner turns it on when separate warehouse staff start.
+        new Rule("Q-19","SWITCH",false,false,null));
     private static final Map<String,Rule> BY_CODE = new HashMap<>();
     static { for (Rule r : RULES) BY_CODE.put(r.code(), r); }
 

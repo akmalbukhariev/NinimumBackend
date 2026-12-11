@@ -26,6 +26,7 @@ public interface AdminManagementMapper {
     int countProducts(@Param("search") String search, @Param("categoryId") Long categoryId, @Param("active") Boolean active);
     CamelCaseMap getProduct(@Param("id") long id);
     List<CamelCaseMap> getProductImages(@Param("id") long id);
+    int clearProductBarcode(@org.apache.ibatis.annotations.Param("id") long id);
     int updateProduct(Map<String, Object> data);
     CamelCaseMap lockProductPrices(@Param("id") long id);
     int insertPriceHistory(Map<String,Object> data);

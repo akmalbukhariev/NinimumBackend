@@ -152,6 +152,7 @@
   <delete id="deleteProductBanners">DELETE FROM banners WHERE product_id=#{productId}</delete>
   <delete id="deleteProductImages">DELETE FROM product_images WHERE product_id=#{productId}</delete>
   <delete id="deleteProduct">DELETE FROM products WHERE id=#{productId}</delete>
+  <update id="clearProductBarcode">UPDATE products SET barcode=NULL, updated_at=NOW() WHERE id=#{id} AND barcode IS NOT NULL</update>
   <update id="updateProduct" parameterType="map">
     UPDATE products <set>
       <if test="category_id != null">category_id=#{category_id},</if>

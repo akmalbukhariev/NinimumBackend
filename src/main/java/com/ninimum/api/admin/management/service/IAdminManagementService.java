@@ -16,6 +16,8 @@ public interface IAdminManagementService {
     Map<String, Object> getProduct(long id);
     java.util.List<com.ninimum.api.camelcase.CamelCaseMap> getProductPriceHistory(long id);
     int updateProduct(long id, Map<String, Object> body);
+    /** TZ v14 "Narxlar": several products' prices in one save (same checks and price history as one product). */
+    int updateRates(java.util.List<Map<String, Object>> items, String reason);
     int addProductImages(long id, List<MultipartFile> images) throws Exception;
     int addProductImageData(long id, Map<String, Object> body) throws Exception;
     int addProductImageBytes(long id, byte[] bytes, String fileName, String contentType) throws Exception;

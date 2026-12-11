@@ -88,6 +88,47 @@ class WarehouseIntegrationTest {
         assertEquals(3,((Number)service.movements(null,1,20,"2026-10-17","2026-10-17").get("total")).intValue());
         assertThrows(IllegalArgumentException.class,()->service.movements(null,1,20,"2026-10-18","2026-10-17"));
     }
+    /** Kirim selling price: needed while the product has no price; becomes the product price on confirmation, kept in the price history. */
+    @Test void receiptSalePriceSetsTheProductPriceOnConfirmation() {
+        jdbc.execute("ALTER TABLE products ADD COLUMN price DECIMAL(12,2) NOT NULL DEFAULT 0");
+        jdbc.execute("DROP TABLE IF EXISTS product_price_history");
+        jdbc.execute("CREATE TABLE product_price_history(id BIGINT AUTO_INCREMENT PRIMARY KEY,product_id BIGINT,field_name VARCHAR(40),old_amount DECIMAL(12,2),new_amount DECIMAL(12,2),reason VARCHAR(500),changed_by VARCHAR(255),changed_at DATETIME)");
+        new ResourceDatabasePopulator(new FileSystemResource("database/migrations/20261209_receipt_sale_price.sql")).execute(ds);
+        new ResourceDatabasePopulator(new FileSystemResource("database/migrations/20261209_receipt_sale_price.sql")).execute(ds);
+        jdbc.update("UPDATE products SET price=0 WHERE id=2");jdbc.update("UPDATE products SET price=5000 WHERE id=1");
+        long location=service.createLocation(Map.of("code","A-09","name","Shelf","type","SHELF"));
+        String expiry=java.time.LocalDate.now().plusYears(1).toString();
+        java.util.function.Function<Map<String,Object>,Map<String,Object>> line=extra->{var m=new HashMap<String,Object>(Map.of("product_id",2,"quantity",4,"location_id",location,"unit_price","3000","expiry_date",expiry));m.putAll(extra);return m;};
+        // Product 2 has no price yet: the Kirim must give one.
+        assertEquals("RECEIPT_SALE_PRICE_REQUIRED",assertThrows(WarehouseException.class,()->as("owner","SUPER_ADMIN",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(line.apply(Map.of()))))) ).getMessage());
+        assertEquals("WAREHOUSE_INVALID_INPUT",assertThrows(WarehouseException.class,()->as("owner","SUPER_ADMIN",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(line.apply(Map.of("sale_price","-1"))))))).getMessage());
+        long id=as("owner","SUPER_ADMIN",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(line.apply(Map.of("sale_price","4500")),
+                Map.of("product_id",1,"quantity",1,"location_id",location,"unit_price","10","expiry_date",expiry)))));
+        assertEquals(0,jdbc.queryForObject("SELECT price FROM products WHERE id=2",java.math.BigDecimal.class).signum(),"a draft changes no price");
+        assertEquals(new java.math.BigDecimal("4500.00"),((List<Map<String,Object>>)service.receipt(id).get("items")).stream().filter(i->((Number)i.get("product_id")).longValue()==2).findFirst().get().get("sale_price"));
+        post(id);
+        assertEquals(new java.math.BigDecimal("4500.00"),jdbc.queryForObject("SELECT price FROM products WHERE id=2",java.math.BigDecimal.class));
+        assertEquals(new java.math.BigDecimal("5000.00"),jdbc.queryForObject("SELECT price FROM products WHERE id=1",java.math.BigDecimal.class),"no selling price = price kept");
+        assertEquals("Kirim KR-"+id,jdbc.queryForObject("SELECT reason FROM product_price_history WHERE product_id=2",String.class));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM product_price_history",Integer.class));
+        // A staff member without the price permission can't change a price through Kirim.
+        assertEquals("ADMIN_PERMISSION_DENIED",assertThrows(WarehouseException.class,()->as("worker","PERM:warehouse.edit",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(line.apply(Map.of("sale_price","4600"))))))).getMessage());
+    }
+    /** Q-19 (TZ v14): during the trial the operator confirms his own receipt; with the switch on a second person must. */
+    @Test void ownReceiptConfirmationFollowsTheQ19Switch() {
+        conditionMigration();
+        long location=service.createLocation(Map.of("code","A-19","name","Shelf","type","SHELF"));
+        java.util.function.Supplier<Long> create=()->as("operator","ADMIN",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(Map.of("product_id",1,"quantity",2,"location_id",location,"unit_price","10","expiry_date",java.time.LocalDate.now().plusYears(1).toString())))));
+        java.util.function.Function<Long,Long> confirm=id->as("operator","ADMIN",()->service.postReceipt(id,Map.of("counts",jdbc.queryForList("SELECT product_id,quantity FROM warehouse_receipt_items WHERE receipt_id=?",id))));
+        long first=create.get();
+        assertEquals(first,confirm.apply(first),"switch off (default): the operator confirms his own receipt");
+        assertEquals(12,qty(1));
+        jdbc.update("INSERT INTO strict_rules(code,staff_enabled,owner_enabled,updated_by,updated_at) VALUES('Q-19',1,0,'owner',UTC_TIMESTAMP())");
+        long second=create.get();
+        assertEquals("WAREHOUSE_SEPARATE_APPROVER_REQUIRED",assertThrows(WarehouseException.class,()->confirm.apply(second)).getMessage());
+        assertEquals(second,(long)as("checker","ADMIN",()->service.postReceipt(second,Map.of("counts",jdbc.queryForList("SELECT product_id,quantity FROM warehouse_receipt_items WHERE receipt_id=?",second)))));
+        assertEquals(14,qty(1));
+    }
     @Test void draftDoesNotChangeStockAndConfirmationIsIdempotent() {
         long id=receipt(5);assertEquals(10,qty(1));assertEquals(2,count());
         post(id);post(id);

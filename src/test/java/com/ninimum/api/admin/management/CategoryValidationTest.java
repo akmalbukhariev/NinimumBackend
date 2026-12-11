@@ -43,8 +43,17 @@ class CategoryValidationTest {
     @Test void rejectsParentingAnAncestorUnderItsDescendant() {
         var mapper = mock(AdminManagementMapper.class);
         when(mapper.lockCategories()).thenReturn(List.of(category(1,null),category(2,1L),category(3,2L)));
-        assertThrows(IllegalArgumentException.class, () -> service(mapper).updateCategory(1,Map.of("parent_id",3L)));
+        assertThrows(RuntimeException.class, () -> service(mapper).updateCategory(1,Map.of("parent_id",3L)));
         verify(mapper,never()).updateCategory(anyMap());
+    }
+    /** TZ v14: two levels; a self-parented old category (Milk Powder) counts as top level and can take children. */
+    @Test void twoLevelsAndSelfParentedRootsAreAccepted() {
+        var mapper = mock(AdminManagementMapper.class);
+        when(mapper.lockCategories()).thenReturn(List.of(category(1,null),category(2,1L),category(5,5L),category(6,null)));
+        service(mapper).updateCategory(6,new HashMap<>(Map.of("parent_id",5L)));
+        verify(mapper).updateCategory(argThat(data -> Long.valueOf(5L).equals(data.get("parent_id"))));
+        assertEquals("CATEGORY_TOO_DEEP",assertThrows(com.ninimum.api.warehouse.WarehouseException.class,()->service(mapper).updateCategory(6,new HashMap<>(Map.of("parent_id",2L)))).getMessage());
+        assertEquals("CATEGORY_HAS_CHILDREN",assertThrows(com.ninimum.api.warehouse.WarehouseException.class,()->service(mapper).updateCategory(1,new HashMap<>(Map.of("parent_id",6L)))).getMessage());
     }
     @Test void trimsNamesAndPreservesExplicitParentRemoval() {
         var mapper = mock(AdminManagementMapper.class);

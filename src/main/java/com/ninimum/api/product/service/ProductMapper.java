@@ -19,8 +19,11 @@ public interface ProductMapper {
     List<CamelCaseMap> getFiscalMxikPackageList(FiscalMxikPackageListParam param) throws Exception;
     Long getLastInsertId() throws Exception;
     List<CamelCaseMap> getProductImages(Long productId) throws Exception;
+    List<CamelCaseMap> getProductVariants(Long groupId) throws Exception;
     int insertProductImages(AddProductParam param) throws Exception;
     List<ProductCategoryDto> getProductCategoryList() throws Exception;
+    /** Categories that have at least one active product in stock (the shop lists only those). */
+    List<Long> getStockedCategoryIds() throws Exception;
     List<CamelCaseMap> getProductList(ProductListParam param) throws Exception;
     CamelCaseMap getProductDetail(ProductDetailParam param) throws Exception;
     List<CamelCaseMap> getSimilarProductList(SimilarProductListParam param) throws Exception;

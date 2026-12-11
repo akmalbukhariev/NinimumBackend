@@ -68,11 +68,18 @@ public class ProductService implements IProductService {
             );
         }
 
+        // The selling price comes from the first Kirim (prixod) when the warehouse is on; until then the product
+        // has price 0 and no stock, so the shop doesn't list it and orders refuse it.
+        if (param.getPrice() == null || param.getPrice() < 0) {
+            if (!warehouse.isEnabled()) throw new Exception("Product price is required");
+            param.setPrice(0d);
+        }
         if (warehouse.isEnabled()) {
             if (param.getStock_quantity() != null && param.getStock_quantity() != 0)
                 throw new com.ninimum.api.warehouse.WarehouseException("WAREHOUSE_USE_RECEIPTS");
             param.setStock_quantity(0);
         }
+        param.setBarcode(warehouse.productBarcode(param.getBarcode(), null));
         int productResult = productMapper.insertProduct(param);
 
         if (productResult == 0) {
@@ -171,7 +178,25 @@ public class ProductService implements IProductService {
                 category.setCategoryImageUrl(fileAccessUrl.replaceAll("/+$", "") + "/" + image.replaceAll("^/+", ""));
             }
         }
-        return categories;
+        return visibleCategories(categories, this.productMapper.getStockedCategoryIds());
+    }
+
+    /**
+     * TZ v14: the shop hides a category with nothing to buy: kept when it, or one of its subcategories, has an active
+     * product in stock. A category that is its own parent (old data) counts as top level.
+     */
+    static List<ProductCategoryDto> visibleCategories(List<ProductCategoryDto> all, List<Long> stocked) {
+        var withGoods = new java.util.HashSet<Long>(stocked == null ? List.of() : stocked);
+        var parentOf = new java.util.HashMap<Long, Long>();
+        for (var c : all) if (c.getParentId() != null && !c.getParentId().equals(c.getCategoryId())) parentOf.put(c.getCategoryId(), c.getParentId());
+        var keep = new java.util.HashSet<Long>();
+        for (Long id : withGoods) {
+            var seen = new java.util.HashSet<Long>();
+            for (Long current = id; current != null && seen.add(current); current = parentOf.get(current)) keep.add(current);
+        }
+        var out = new java.util.ArrayList<ProductCategoryDto>();
+        for (var c : all) if (keep.contains(c.getCategoryId())) out.add(c);
+        return out;
     }
 
     @Override
@@ -245,6 +270,18 @@ public class ProductService implements IProductService {
         }
 
         product.setImages(images);
+
+        if (product.getVariant_group_id() != null) {
+            var variants = new java.util.ArrayList<java.util.Map<String, Object>>();
+            for (CamelCaseMap row : this.productMapper.getProductVariants(product.getVariant_group_id())) {
+                var v = new java.util.LinkedHashMap<String, Object>(row);
+                Object image = v.get("image_url") != null ? v.get("image_url") : v.get("imageUrl");
+                if (image != null && !String.valueOf(image).isEmpty() && !String.valueOf(image).startsWith("http"))
+                    v.put("image_url", fileAccessUrl + "/" + image);
+                variants.add(v);
+            }
+            product.setVariants(variants);
+        }
 
         return product;
     }

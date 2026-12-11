@@ -23,6 +23,9 @@ public class ProductDto {
     private Double price;
     private Double subscription_price;
     private Integer stock_quantity;
+    /** Variants (colour / size): the group they share (null = no variants) and this one's name, e.g. "Ko'k". */
+    private Long variant_group_id;
+    private String variant_label;
     private Double weight_gram;
     private Boolean is_active;
     private Boolean is_featured;

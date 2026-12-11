@@ -43,7 +43,7 @@ class StrictRulesIntegrationTest {
         var row=rules.list().stream().filter(r->"Q-10".equals(r.get("code"))).findFirst().orElseThrow();
         assertEquals(false,row.get("staff_enabled"));assertEquals(true,row.get("owner_enabled"));assertEquals("owner",row.get("updated_by"));
         assertEquals("staff=true owner=false",jdbc.queryForObject("SELECT old_value FROM strict_rules_audit WHERE code='Q-10'",String.class));
-        assertEquals(18,rules.list().size());
+        assertEquals(19,rules.list().size());
         rules.update("Q-4",Map.of("staff_enabled",true,"owner_enabled",false,"value",30));assertEquals("30",StrictRules.value("Q-4"));
         assertEquals("RULE_INVALID_VALUE",assertThrows(WarehouseException.class,()->rules.update("Q-4",Map.of("staff_enabled",true,"value",0))).getMessage());
     }

@@ -20,6 +20,18 @@ import java.util.*;
 @RequiredArgsConstructor
 public class WarehouseService {
     private final JdbcTemplate jdbc;
+    /**
+     * A product barcode: trimmed, empty = no barcode (null). Each barcode belongs to one product only, so a packer
+     * can't scan one colour's code for another ({@code PRODUCT_BARCODE_TAKEN}).
+     */
+    public String productBarcode(Object value, Long productId) {
+        String code = value == null ? "" : String.valueOf(value).trim();
+        if (code.isEmpty()) return null;
+        if (code.length() > 100) throw new WarehouseException("PRODUCT_BARCODE_TOO_LONG");
+        Integer other = jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE barcode=? AND id<>?", Integer.class, code, productId == null ? -1L : productId);
+        if (other != null && other > 0) throw new WarehouseException("PRODUCT_BARCODE_TAKEN");
+        return code;
+    }
     @Value("${warehouse.enabled:false}") private boolean enabled;
 
     @Transactional(propagation=Propagation.MANDATORY)
@@ -164,6 +176,7 @@ public class WarehouseService {
         try{var notes=new HashMap<Long,Object>();for(var n:jdbc.queryForList("SELECT product_id,price_note FROM warehouse_receipt_items WHERE receipt_id=? AND price_note IS NOT NULL",id))notes.put(((Number)n.get("product_id")).longValue(),n.get("price_note"));
             for(var item:(List<Map<String,Object>>)result.get("items"))if(notes.containsKey(((Number)item.get("product_id")).longValue()))item.put("price_note",notes.get(((Number)item.get("product_id")).longValue()));}
         catch(org.springframework.dao.DataAccessException ex){/* not migrated yet */}
+        if(hasSalePrice())for(var item:(List<Map<String,Object>>)result.get("items"))item.put("sale_price",jdbc.queryForObject("SELECT sale_price FROM warehouse_receipt_items WHERE id=?",Object.class,item.get("id")));
         // TZ v13 item 8: product weight per piece for the receipt total (skipped where the column is missing).
         try{for(var item:(List<Map<String,Object>>)result.get("items"))item.put("weight_gram",jdbc.queryForObject("SELECT weight_gram FROM products WHERE id=?",Object.class,item.get("product_id")));}
         catch(org.springframework.dao.DataAccessException ex){/* no weight column */}
@@ -211,7 +224,10 @@ public class WarehouseService {
             // Q-4: a purchase price far from the previous one needs a note.
             String priceNote=text(item.get("price_note"),500,false);
             if(priceNote.isEmpty()&&priceJump(product,metadata.unitPrice())&&com.ninimum.api.admin.access.StrictRules.on("Q-4"))throw new WarehouseException("RECEIPT_PRICE_NOTE_REQUIRED");
-            lines.add(Map.of("product_id",product,"quantity",qty,"location_id",location,"metadata",metadata,"price_note",priceNote));
+            BigDecimal salePrice=salePrice(item.get("sale_price"));
+            var line=new HashMap<String,Object>(Map.of("product_id",product,"quantity",qty,"location_id",location,"metadata",metadata,"price_note",priceNote));
+            if(salePrice!=null)line.put("sale_price",salePrice);
+            lines.add(line);
         }
         lines.sort(Comparator.comparingLong(x -> ((Number)x.get("product_id")).longValue()));
         // TZ v12 A4.1: the debt always equals quantity × price; another invoice total needs a reason, kept in the note.
@@ -234,10 +250,19 @@ public class WarehouseService {
             one("SELECT id FROM warehouse_locations WHERE id=? AND is_active=1 AND hierarchy_level='BIN' FOR UPDATE",line.get("location_id"));
             ReceiptMetadata metadata=(ReceiptMetadata)line.get("metadata");
             String priceNote=(String)line.get("price_note");
-            if(priceNote.isEmpty())jdbc.update("INSERT INTO warehouse_receipt_items(receipt_id,product_id,product_name,quantity,location_id,unit_price,manufacture_date,expiry_date,input_unit,input_quantity,units_per_block,batch_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id,line.get("product_id"),product.get("name"),line.get("quantity"),line.get("location_id"),metadata.unitPrice(),metadata.manufactured(),metadata.expiry(),metadata.unit(),metadata.inputQuantity(),metadata.unitsPerBlock(),metadata.batch());
-            else jdbc.update("INSERT INTO warehouse_receipt_items(receipt_id,product_id,product_name,quantity,location_id,unit_price,manufacture_date,expiry_date,input_unit,input_quantity,units_per_block,batch_number,price_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id,line.get("product_id"),product.get("name"),line.get("quantity"),line.get("location_id"),metadata.unitPrice(),metadata.manufactured(),metadata.expiry(),metadata.unit(),metadata.inputQuantity(),metadata.unitsPerBlock(),metadata.batch(),priceNote);
+            BigDecimal salePrice=(BigDecimal)line.get("sale_price");
+            if(hasSalePrice()){
+                // A product without a selling price yet gets it from this Kirim; changing a price needs the price permission.
+                BigDecimal current=jdbc.queryForObject("SELECT price FROM products WHERE id=?",BigDecimal.class,line.get("product_id"));
+                if(salePrice==null&&(current==null||current.signum()<=0))throw new WarehouseException("RECEIPT_SALE_PRICE_REQUIRED");
+                if(salePrice!=null&&(current==null||salePrice.compareTo(current)!=0)&&!com.ninimum.api.admin.access.StaffAccess.can(com.ninimum.api.admin.access.StaffAccess.PRICES))throw new WarehouseException("ADMIN_PERMISSION_DENIED");
+            }
+            String columns="receipt_id,product_id,product_name,quantity,location_id,unit_price,manufacture_date,expiry_date,input_unit,input_quantity,units_per_block,batch_number";
+            var values=new ArrayList<Object>(List.of(id,line.get("product_id"),product.get("name"),line.get("quantity"),line.get("location_id")));
+            values.add(metadata.unitPrice());values.add(metadata.manufactured());values.add(metadata.expiry());values.add(metadata.unit());values.add(metadata.inputQuantity());values.add(metadata.unitsPerBlock());values.add(metadata.batch());
+            if(!priceNote.isEmpty()){columns+=",price_note";values.add(priceNote);}
+            if(salePrice!=null){if(!hasSalePrice())throw new WarehouseException("WAREHOUSE_INVALID_INPUT");columns+=",sale_price";values.add(salePrice);}
+            jdbc.update("INSERT INTO warehouse_receipt_items("+columns+") VALUES ("+"?,".repeat(values.size()-1)+"?)",values.toArray());
         }
         if(supplierId!=null) jdbc.update("INSERT INTO supplier_invoices(receipt_id,supplier_id,invoice_number,invoice_amount,invoice_date,due_date,created_by,created_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP())",
                 id,supplierId,invoice,invoiceAmount,invoiceDate,invoiceDate.plusDays(((Number)registeredSupplier.get("payment_term_days")).longValue()),actor());
@@ -299,9 +324,8 @@ public class WarehouseService {
         List<Map<String,Object>> lines = receiptLines(id);
         if (lines.isEmpty()) throw new WarehouseException("WAREHOUSE_INVALID_INPUT");
         syncInvoice(id);
-        var auth=SecurityContextHolder.getContext().getAuthentication();
-        boolean owner=auth!=null&&auth.getAuthorities().stream().anyMatch(a->"SUPER_ADMIN".equals(a.getAuthority()));
-        if(actor().equals(header.get("created_by"))&&!owner)throw new WarehouseException("WAREHOUSE_SEPARATE_APPROVER_REQUIRED");
+        // Q-19: a second person confirms the receipt (switch in Qoidalar; off during the trial, so the operator can confirm his own).
+        if(actor().equals(header.get("created_by"))&&com.ninimum.api.admin.access.StrictRules.on("Q-19"))throw new WarehouseException("WAREHOUSE_SEPARATE_APPROVER_REQUIRED");
         if(!(body.get("counts") instanceof List<?> counts)||counts.size()!=lines.size())throw new WarehouseException("WAREHOUSE_BLIND_COUNT_REQUIRED");
         var counted=new HashMap<Long,Long>();
         var unfit=new HashMap<Long,Object[]>();
@@ -353,8 +377,34 @@ public class WarehouseService {
             jdbc.update("UPDATE supplier_invoices SET invoice_amount=invoice_amount-? WHERE receipt_id=?",amount,id);
             jdbc.update("INSERT INTO supplier_claims(receipt_id,supplier_id,product_id,product_name,quantity,unit_price,amount,reason,created_by,created_at) SELECT ?,(SELECT supplier_id FROM supplier_invoices WHERE receipt_id=?),?,?,?,?,?,?,?,UTC_TIMESTAMP()",
                     id,id,product,line.get("product_name"),missing,price,amount,shortageReason,actor());}
+        applySalePrices(id);
         jdbc.update("UPDATE warehouse_receipts SET status='POSTED',posted_by=?,posted_at=UTC_TIMESTAMP() WHERE id=?",actor(),id);
         return id;
+    }
+
+    /** The selling price typed in Kirim becomes the product's price when the receipt is confirmed (kept in the price history). */
+    private void applySalePrices(long id) {
+        if(!hasSalePrice())return;
+        for(var line:jdbc.queryForList("SELECT i.product_id,i.sale_price,p.price FROM warehouse_receipt_items i JOIN products p ON p.id=i.product_id WHERE i.receipt_id=? ORDER BY i.product_id",id)){
+            BigDecimal sale=line.get("sale_price")==null?null:new BigDecimal(line.get("sale_price").toString()),current=new BigDecimal(line.get("price").toString());
+            if(sale==null){if(current.signum()<=0)throw new WarehouseException("RECEIPT_SALE_PRICE_REQUIRED");continue;}
+            if(sale.compareTo(current)==0)continue;
+            jdbc.update("UPDATE products SET price=?,updated_at=NOW() WHERE id=?",sale,line.get("product_id"));
+            jdbc.update("INSERT INTO product_price_history(product_id,field_name,old_amount,new_amount,reason,changed_by,changed_at) VALUES(?,'price',?,?,?,?,UTC_TIMESTAMP())",
+                    line.get("product_id"),current.signum()<=0?null:current,sale,"Kirim KR-"+id,actor());
+        }
+    }
+    private Boolean salePriceColumn;
+    /** True once 20261209_receipt_sale_price.sql has run. */
+    private boolean hasSalePrice() {
+        if(salePriceColumn==null||!salePriceColumn)salePriceColumn=jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='warehouse_receipt_items' AND COLUMN_NAME='sale_price'",Integer.class)>0;
+        return salePriceColumn;
+    }
+    private static BigDecimal salePrice(Object value) {
+        if(value==null||String.valueOf(value).isBlank())return null;
+        try{BigDecimal v=new BigDecimal(String.valueOf(value).trim()).setScale(2,java.math.RoundingMode.HALF_UP);
+            if(v.signum()<=0||v.compareTo(new BigDecimal("9999999999.99"))>0)throw new WarehouseException("WAREHOUSE_INVALID_INPUT");return v;}
+        catch(NumberFormatException ex){throw new WarehouseException("WAREHOUSE_INVALID_INPUT");}
     }
     private List<Map<String,Object>> receiptLines(long id) {
         return jdbc.queryForList("SELECT product_id,product_name,quantity,location_id,unit_price,expiry_date FROM warehouse_receipt_items WHERE receipt_id=? ORDER BY product_id",id);

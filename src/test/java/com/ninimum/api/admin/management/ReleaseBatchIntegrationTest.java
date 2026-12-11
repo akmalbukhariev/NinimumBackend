@@ -54,6 +54,17 @@ class ReleaseBatchIntegrationTest {
   assertEquals(2,admin.getProductPriceHistory(id).size());
   assertThrows(IllegalArgumentException.class,()->admin.updateProduct(id,new HashMap<>(Map.of("cost_price","-1"))));assertEquals(2,jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?",Integer.class,id));
  }
+ /** TZ v14 "Narxlar": several prices in one save; every change goes to the price history with the reason; a bad price or an empty list is refused (in the app the whole save is one transaction). */
+ @Test void ratesPageSavesSeveralPricesWithHistory() {
+  jdbc.update("INSERT INTO products(id,name,price,subscription_price,stock_quantity) VALUES(11,'A',1000,800,1),(12,'B',2000,NULL,1)");
+  assertEquals(2,admin.updateRates(List.of(new HashMap<>(Map.of("id",11,"price","1100","subscription_price","900")),new HashMap<>(Map.of("id",12,"price","2200"))),"Yangi narxlar"));
+  assertEquals(new BigDecimal("1100.00"),jdbc.queryForObject("SELECT price FROM products WHERE id=11",BigDecimal.class));
+  assertEquals(new BigDecimal("900.00"),jdbc.queryForObject("SELECT subscription_price FROM products WHERE id=11",BigDecimal.class));
+  assertEquals(new BigDecimal("2200.00"),jdbc.queryForObject("SELECT price FROM products WHERE id=12",BigDecimal.class));
+  assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM product_price_history WHERE reason='Yangi narxlar'",Integer.class));
+  assertThrows(IllegalArgumentException.class,()->admin.updateRates(List.of(new HashMap<>(Map.of("id",11,"price","1"+"200")),new HashMap<>(Map.of("id",12,"price","0"))),"x"));
+  assertThrows(IllegalArgumentException.class,()->admin.updateRates(List.of(),"x"));
+ }
  @Test void privateComplaintsAreVisibleOnlyToTheirAuthorAndAdminAndCanBeAnswered() throws Exception {
   jdbc.update("INSERT INTO products(id,name) VALUES(1,'Milk')");
   for(var value:List.of(Map.of("user",1L,"kind","QUESTION"),Map.of("user",1L,"kind","COMPLAINT"),Map.of("user",2L,"kind","COMPLAINT"))) {var p=new AddProductQuestionParam();p.setUser_id((Long)value.get("user"));p.setProduct_id(1L);p.setKind(value.get("kind").toString());p.setQuestion("Product issue");questions.addQuestion(p);}

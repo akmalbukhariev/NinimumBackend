@@ -144,6 +144,19 @@
         ORDER BY sort_order ASC, name ASC, id ASC
     </select>
 
+    <select id="getStockedCategoryIds" resultType="long">
+        SELECT DISTINCT category_id FROM products WHERE is_active = 1 AND stock_quantity &gt; 0 AND category_id IS NOT NULL
+    </select>
+
+    <!-- The colours / sizes of one product, for the buttons on the product page (sold-out ones too, shown grey). -->
+    <select id="getProductVariants" parameterType="long" resultType="camelMap">
+        SELECT v.id, v.variant_label, v.stock_quantity, v.price, v.subscription_price,
+               (SELECT i.image_url FROM product_images i WHERE i.product_id = v.id ORDER BY i.sort_order, i.id LIMIT 1) AS image_url
+        FROM products v
+        WHERE v.variant_group_id = #{groupId} AND v.is_active = 1
+        ORDER BY v.id
+    </select>
+
     <select id="getProductImages" parameterType="long" resultType="camelMap">
         SELECT
             id AS id,
@@ -171,6 +184,8 @@
             p.price,
             p.subscription_price,
             p.stock_quantity,
+            p.variant_group_id,
+            p.variant_label,
             p.weight_gram,
             p.is_active,
             p.is_featured,
@@ -204,6 +219,8 @@
 
         WHERE p.is_active = 1
         AND p.stock_quantity > 0
+        <!-- Variants: one card per group = the first colour that is in stock. -->
+        AND (p.variant_group_id IS NULL OR p.id = (SELECT MIN(v.id) FROM products v WHERE v.variant_group_id = p.variant_group_id AND v.is_active = 1 AND v.stock_quantity &gt; 0))
 
         <choose>
             <when test="categoryIds != null and categoryIds.size() > 0">
@@ -241,6 +258,8 @@
             p.price,
             p.subscription_price,
             p.stock_quantity,
+            p.variant_group_id,
+            p.variant_label,
             p.weight_gram,
             p.is_active,
             p.is_featured,
@@ -288,6 +307,8 @@
             p.price,
             p.subscription_price,
             p.stock_quantity,
+            p.variant_group_id,
+            p.variant_label,
             p.weight_gram,
             p.is_active,
             p.is_featured,
@@ -321,6 +342,9 @@
 
         WHERE p.is_active = 1
         AND p.stock_quantity > 0
+        <!-- Variants: one card per group = the first colour that is in stock. -->
+        AND (p.variant_group_id IS NULL OR p.id = (SELECT MIN(v.id) FROM products v WHERE v.variant_group_id = p.variant_group_id AND v.is_active = 1 AND v.stock_quantity &gt; 0))
+        AND (p.variant_group_id IS NULL OR p.variant_group_id &lt;&gt; IFNULL((SELECT variant_group_id FROM products WHERE id = #{product_id}), -1))
         AND p.id != #{product_id}
         AND p.category_id = (
             SELECT category_id
@@ -350,6 +374,8 @@
             p.price,
             p.subscription_price,
             p.stock_quantity,
+            p.variant_group_id,
+            p.variant_label,
             p.weight_gram,
             p.is_active,
             p.is_featured,
@@ -383,6 +409,8 @@
 
         WHERE p.is_active = 1
         AND p.stock_quantity > 0
+        <!-- Variants: one card per group = the first colour that is in stock. -->
+        AND (p.variant_group_id IS NULL OR p.id = (SELECT MIN(v.id) FROM products v WHERE v.variant_group_id = p.variant_group_id AND v.is_active = 1 AND v.stock_quantity &gt; 0))
 
         <if test="keyword != null and keyword != ''">
             AND (
