@@ -135,6 +135,26 @@ public class WarehouseService {
                 code, name, type, level, parent, actor());
     }
 
+    /** Removes a shelf. Never used → deleted; used by stock or history → switched off so old records stay readable. */
+    @Transactional public String deleteLocation(long id) {
+        requireEnabled();
+        one("SELECT id FROM warehouse_locations WHERE id=? FOR UPDATE", id);
+        if (count("SELECT COUNT(*) FROM warehouse_locations WHERE parent_id=?", id) > 0) throw new WarehouseException("WAREHOUSE_LOCATION_HAS_CHILDREN");
+        if (count("SELECT COALESCE(SUM(physical_quantity),0) FROM inventory_batches WHERE location_id=?", id) > 0) throw new WarehouseException("WAREHOUSE_LOCATION_NOT_EMPTY");
+        boolean used = count("SELECT COUNT(*) FROM warehouse_receipt_items WHERE location_id=?", id) > 0
+            || count("SELECT COUNT(*) FROM inventory_batches WHERE location_id=?", id) > 0
+            || count("SELECT COUNT(*) FROM inventory_documents WHERE location_id=?", id) > 0
+            || count("SELECT COUNT(*) FROM inventory_movements WHERE location_id=?", id) > 0;
+        if (used) { jdbc.update("UPDATE warehouse_locations SET is_active=0 WHERE id=?", id); return "DEACTIVATED"; }
+        try { jdbc.update("DELETE FROM inventory_bin_locks WHERE location_id=?", id); } catch (org.springframework.jdbc.BadSqlGrammarException noInventory) { /* inventory tables not installed */ }
+        jdbc.update("DELETE FROM warehouse_locations WHERE id=?", id);
+        return "DELETED";
+    }
+    private long count(String sql, Object... args) {
+        try { Number n = jdbc.queryForObject(sql, Number.class, args); return n == null ? 0 : n.longValue(); }
+        catch (org.springframework.jdbc.BadSqlGrammarException missingTable) { return 0; }
+    }
+
     public Map<String,Object> stock(String search, int page, int size) {
         String q = "%" + text(search, 120, false) + "%";
         return page("FROM products p WHERE (p.name LIKE ? OR p.barcode LIKE ? OR p.sku LIKE ?)",

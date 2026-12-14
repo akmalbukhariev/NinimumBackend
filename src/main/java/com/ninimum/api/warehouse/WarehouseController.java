@@ -23,6 +23,7 @@ public class WarehouseController extends BaseController {
     @GetMapping("/status") public Object status() { return ok(Map.of("enabled",service.isEnabled(),"stage",app.isEnabled()?2:1,"preparation_enabled",app.isEnabled())); }
     @GetMapping("/locations") public Object locations() { return ok(service.locations()); }
     @PostMapping("/locations") public Object createLocation(@RequestBody Map<String,Object> body) { return ok(service.createLocation(body)); }
+    @DeleteMapping("/locations/{id}") public Object deleteLocation(@PathVariable long id) { return ok(Map.of("result",service.deleteLocation(id))); }
     @GetMapping("/stock") public Object stock(@RequestParam(required=false) String search,
             @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20",name="page_size") int size) {
         return ok(service.stock(search,page,size));

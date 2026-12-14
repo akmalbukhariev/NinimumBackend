@@ -89,6 +89,19 @@ class WarehouseIntegrationTest {
         assertThrows(IllegalArgumentException.class,()->service.movements(null,1,20,"2026-10-18","2026-10-17"));
     }
     /** Kirim selling price: needed while the product has no price; becomes the product price on confirmation, kept in the price history. */
+    @Test void unusedLocationIsDeletedUsedOneIsSwitchedOff() {
+        for(String t:List.of("inventory_batches","inventory_documents","inventory_movements","inventory_bin_locks"))try{jdbc.execute("DELETE FROM "+t);}catch(Exception missing){}
+        long unused=service.createLocation(Map.of("code","DEL-1","name","Shelf","type","SHELF"));
+        assertEquals("DELETED",service.deleteLocation(unused));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM warehouse_locations WHERE id=?",Integer.class,unused));
+        long used=service.createLocation(Map.of("code","DEL-2","name","Shelf","type","SHELF"));
+        String expiry=java.time.LocalDate.now().plusYears(1).toString();
+        long receipt=as("owner","SUPER_ADMIN",()->service.createReceipt(Map.of("supplier_name","S","items",List.of(Map.of("product_id",1,"quantity",1,"location_id",used,"unit_price","1000","expiry_date",expiry)))));
+        assertEquals("DEACTIVATED",service.deleteLocation(used));
+        assertEquals(0,jdbc.queryForObject("SELECT is_active FROM warehouse_locations WHERE id=?",Integer.class,used));
+        assertEquals("WAREHOUSE_NOT_FOUND",assertThrows(WarehouseException.class,()->service.deleteLocation(999999)).getMessage());
+        assertTrue(receipt>0);
+    }
     @Test void receiptSalePriceSetsTheProductPriceOnConfirmation() {
         jdbc.execute("ALTER TABLE products ADD COLUMN price DECIMAL(12,2) NOT NULL DEFAULT 0");
         jdbc.execute("DROP TABLE IF EXISTS product_price_history");

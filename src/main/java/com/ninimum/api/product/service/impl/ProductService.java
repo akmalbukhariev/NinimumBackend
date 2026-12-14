@@ -31,6 +31,8 @@ public class ProductService implements IProductService {
     }
     private final FileService fileService;
     private final com.ninimum.api.warehouse.WarehouseService warehouse;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ninimum.api.product.mxik.CategoryMxik categoryMxik;
 
     @Value("${file.access.url}")
     private String fileAccessUrl;
@@ -93,6 +95,7 @@ public class ProductService implements IProductService {
             return 0;
         }
 
+        if (categoryMxik != null) categoryMxik.learn(productId);
         warehouse.recordChange(productId, 0, "OPENING", "PRODUCT-"+productId,
                 com.ninimum.api.warehouse.WarehouseService.actor(), "New product", "opening:"+productId);
         if (images != null && !images.isEmpty()) {
@@ -139,6 +142,7 @@ public class ProductService implements IProductService {
             param.setKeyword(param.getKeyword().trim());
         }
 
+        param.setCategoryId(categoryMxik == null ? null : categoryMxik.filterFor(param.getCategoryId()));
         return productMapper.getFiscalMxikList(param);
     }
 

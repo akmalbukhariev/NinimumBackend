@@ -27,6 +27,8 @@ public class AdminManagementService implements IAdminManagementService {
     private final FileService fileService;
     private final com.ninimum.api.warehouse.WarehouseAppService warehouseApp;
     private final com.ninimum.api.warehouse.WarehouseService warehouse;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ninimum.api.product.mxik.CategoryMxik categoryMxik;
     private final com.ninimum.api.deliveryapp.service.ReturnPhotoService returnPhotos;
     private final com.ninimum.api.deliveryapp.service.PartialReturnService partialReturns;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
@@ -168,6 +170,7 @@ public class AdminManagementService implements IAdminManagementService {
         if(!changes.isEmpty()&&auth!=null&&com.ninimum.api.admin.access.StrictRules.on("Q-10")&&reason.isEmpty())throw new com.ninimum.api.warehouse.WarehouseException("PRICE_REASON_REQUIRED");
         body.put("id", id);int changed=mapper.updateProduct(body);
         if(clearBarcode)changed+=mapper.clearProductBarcode(id);
+        if(changed>0&&categoryMxik!=null)categoryMxik.learn(id);
         if(changed>0)for(var change:changes){change.put("reason",reason);change.put("changed_by",com.ninimum.api.warehouse.WarehouseService.actor());mapper.insertPriceHistory(change);}
         return changed;
     }

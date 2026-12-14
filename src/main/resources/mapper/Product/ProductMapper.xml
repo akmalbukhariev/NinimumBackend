@@ -61,12 +61,16 @@
 
         <where>
             <if test="keyword != null and keyword != ''">
-                fm.mxik_code LIKE CONCAT(#{keyword}, '%')
-                OR fm.mxik_name LIKE CONCAT('%', #{keyword}, '%')
+                (fm.mxik_code LIKE CONCAT(#{keyword}, '%')
+                OR fm.mxik_name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="categoryId != null">
+                AND LEFT(fm.mxik_code, 11) IN (
+                    SELECT g.prefix FROM category_mxik_groups g WHERE g.category_id = #{categoryId})
             </if>
         </where>
 
-        ORDER BY fm.id ASC
+        ORDER BY <if test="categoryId != null">fm.mxik_code ASC,</if> fm.id ASC
 
         LIMIT #{pageSize}
         OFFSET #{offset}
